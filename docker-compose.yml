@@ -1,0 +1,122 @@
+version: '3.8'
+
+services:
+  # MongoDB Database
+  mongodb:
+    image: mongo:7.0
+    container_name: education_mongodb
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: admin123
+      MONGO_INITDB_DATABASE: education_platform
+    volumes:
+      - mongodb_data:/data/db
+    networks:
+      - education_network
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # Student Management Service
+  student-service:
+    image: student-service:latest
+    container_name: education_student_service
+    restart: unless-stopped
+    ports:
+      - "5001:5001"
+    environment:
+      MONGO_URI: mongodb://admin:admin123@mongodb:27017/education_platform?authSource=admin
+      FLASK_ENV: production
+      FLASK_DEBUG: "false"
+    depends_on:
+      - mongodb
+    networks:
+      - education_network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # Course Management Service  
+  course-service:
+    image: course-service:latest
+    container_name: education_course_service
+    restart: unless-stopped
+    ports:
+      - "5002:5002"
+    environment:
+      MONGO_URI: mongodb://admin:admin123@mongodb:27017/education_platform?authSource=admin
+      FLASK_ENV: production
+      FLASK_DEBUG: "false"
+    depends_on:
+      - mongodb
+    networks:
+      - education_network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5002/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # Enrollment Service
+  enrollment-service:
+    image: enrollment-service:latest
+    container_name: education_enrollment_service
+    restart: unless-stopped
+    ports:
+      - "5003:5003"
+    environment:
+      MONGO_URI: mongodb://admin:admin123@mongodb:27017/education_platform?authSource=admin
+      STUDENT_SERVICE_URL: http://student-service:5001
+      COURSE_SERVICE_URL: http://course-service:5002
+      FLASK_ENV: production
+      FLASK_DEBUG: "false"
+    depends_on:
+      - mongodb
+      - student-service
+      - course-service
+    networks:
+      - education_network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5003/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # Nginx API Gateway (Optional)
+  nginx:
+    image: nginx:alpine
+    container_name: education_api_gateway
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - student-service
+      - course-service
+      - enrollment-service
+    networks:
+      - education_network
+
+# Networks
+networks:
+  education_network:
+    driver: bridge
+    name: education_network
+
+# Volumes
+volumes:
+  mongodb_data:
+    driver: local
+    name: education_mongodb_data

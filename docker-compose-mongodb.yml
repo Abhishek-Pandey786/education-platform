@@ -1,0 +1,100 @@
+version: '3.8'
+
+services:
+  # MongoDB Database
+  mongodb:
+    image: mongo:latest
+    container_name: education_mongodb
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_DATABASE: education_platform
+    volumes:
+      - mongodb_data:/data/db
+    networks:
+      - education_network
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Student Management Service
+  student-service:
+    build: ./student-service
+    container_name: education_student_service
+    restart: unless-stopped
+    ports:
+      - "5001:5001"
+    environment:
+      - MONGO_URI=mongodb://mongodb:27017/education_platform
+      - FLASK_ENV=production
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    networks:
+      - education_network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Course Management Service  
+  course-service:
+    build: ./course-service
+    container_name: education_course_service
+    restart: unless-stopped
+    ports:
+      - "5002:5002"
+    environment:
+      - MONGO_URI=mongodb://mongodb:27017/education_platform
+      - FLASK_ENV=production
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    networks:
+      - education_network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5002/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Enrollment Service
+  enrollment-service:
+    build: ./enrollment-service
+    container_name: education_enrollment_service
+    restart: unless-stopped
+    ports:
+      - "5003:5003"
+    environment:
+      - MONGO_URI=mongodb://mongodb:27017/education_platform
+      - STUDENT_SERVICE_URL=http://student-service:5001
+      - COURSE_SERVICE_URL=http://course-service:5002
+      - FLASK_ENV=production
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      student-service:
+        condition: service_healthy
+      course-service:
+        condition: service_healthy
+    networks:
+      - education_network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5003/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+# Networks
+networks:
+  education_network:
+    driver: bridge
+
+# Volumes
+volumes:
+  mongodb_data:
+    driver: local
